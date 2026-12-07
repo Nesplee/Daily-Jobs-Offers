@@ -3,10 +3,14 @@
 // (responseFormat text : n8n découperait un tableau JSON en plusieurs items et
 // l'appariement requête -> réponse serait perdu). Seules des API publiques
 // prévues pour être lues : Lever, Workable (widget), Ashby, Greenhouse (job
-// boards), flux RSS Teamtailor et SuccessFactors. Workday (Logitech, Swisscom)
-// répond 429 aux IP de datacenter : non couvert, voir coverage_note.
+// boards), flux RSS Teamtailor et SuccessFactors, et l'état que les sites
+// Phenom (Merck) intègrent à leur page de recherche. Workday (Logitech,
+// Swisscom) répond 429 aux IP de datacenter : non couvert, voir coverage_note.
+const { jsonObjectAt } = require('./normalize_jobcloud');
 
 const MAX_DESCRIPTION_LENGTH = 3000;
+// Phenom : 10 offres par page, pages demandées d'avance (from=0, 10, 20).
+const PHENOM_PAGES = 3;
 
 const PORTALS = {
   lever: { source: 'lever.co', url: (ref) => 'https://api.lever.co/v0/postings/' + encodeURIComponent(ref) + '?mode=json' },
@@ -15,11 +19,16 @@ const PORTALS = {
   greenhouse: { source: 'greenhouse.io', url: (ref) => 'https://boards-api.greenhouse.io/v1/boards/' + encodeURIComponent(ref) + '/jobs' },
   teamtailor: { source: 'teamtailor.com', url: (ref) => String(ref).replace(/\/+$/, '') + '/jobs.rss' },
   successfactors: { source: 'successfactors.com', url: (ref) => String(ref) },
+  phenom: { source: 'phenompeople.com', url: (ref) => String(ref) },
 };
 
-function portalRequestUrl(company) {
+// Une URL par requête : plusieurs pour Phenom, une pour les autres.
+function portalRequestUrls(company) {
   const portal = PORTALS[company.source_type];
-  return portal && company.source_ref ? portal.url(company.source_ref) : null;
+  if (!portal || !company.source_ref) return [];
+  const url = portal.url(company.source_ref);
+  if (company.source_type !== 'phenom') return [url];
+  return Array.from({ length: PHENOM_PAGES }, (_, i) => (i === 0 ? url : url + '&from=' + i * 10));
 }
 
 function plainText(html) {
@@ -130,6 +139,27 @@ const PARSERS = {
       };
     }).filter((job) => job.id);
   },
+  // Page de recherche Phenom : `phApp.ddo = {...}`, offres sous
+  // eagerLoadRefineSearch.data.jobs ; détail sur <site>/job/<jobId>.
+  phenom: (body, company) => {
+    const text = String(body);
+    const start = text.indexOf('phApp.ddo = ');
+    const raw = start >= 0 ? jsonObjectAt(text, start + 'phApp.ddo = '.length) : null;
+    const search = raw ? JSON.parse(raw).eagerLoadRefineSearch : null;
+    if (!search || !search.data || !Array.isArray(search.data.jobs)) return null;
+    if (search.totalHits > PHENOM_PAGES * 10) {
+      throw new Error('pagination tronquée : ' + search.totalHits + ' offres, ' + PHENOM_PAGES * 10 + ' lues');
+    }
+    const jobUrl = String(company.source_ref).replace(/\/search-results.*$/, '/job/');
+    return search.data.jobs.map((j) => ({
+      id: j.jobId,
+      title: j.title,
+      url: jobUrl + j.jobId,
+      location: j.cityStateCountry || [j.city, j.country].filter(Boolean).join(', '),
+      posted_at: isoDate(j.postedDate),
+      description: plainText(j.descriptionTeaser),
+    }));
+  },
 };
 
 // company : ligne de watched_companies ; body : réponse texte du portail.
@@ -138,13 +168,16 @@ function normalizePortalResponse(company, body) {
   const parse = PARSERS[company.source_type];
   if (!parse) return { ok: false, jobs: [], error: 'type de portail inconnu : ' + company.source_type };
   let raw;
+  let failure = null;
   try {
-    raw = parse(body);
+    raw = parse(body, company);
   } catch (e) {
     raw = null;
+    if (/pagination/.test(e.message)) failure = e.message;
   }
   if (!raw) {
-    return { ok: false, jobs: [], error: company.name + ' : réponse inattendue — ' + String(body).slice(0, 200) };
+    return { ok: false, jobs: [],
+      error: company.name + ' : ' + (failure || 'réponse inattendue — ' + String(body).slice(0, 200)) };
   }
   // Les identifiants ne sont uniques que par compte : préfixés par la référence.
   const key = String(company.source_ref).replace(/^https?:\/\//, '').split(/[/?]/)[0];
@@ -161,4 +194,4 @@ function normalizePortalResponse(company, body) {
   return { ok: true, jobs };
 }
 
-module.exports = { PORTALS, portalRequestUrl, normalizePortalResponse };
+module.exports = { PORTALS, portalRequestUrls, normalizePortalResponse };

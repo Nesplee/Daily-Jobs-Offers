@@ -22,10 +22,10 @@ CREATE TABLE watched_companies (
     -- habituelles ; nestle : flux RSS déjà interrogé par le workflow ; les
     -- autres sont des portails interrogés une fois par jour, source_ref donnant
     -- le compte (lever, workable, ashby, greenhouse), l'URL du site
-    -- (teamtailor) ou l'URL du flux (successfactors).
+    -- (teamtailor), l'URL du flux (successfactors) ou de la recherche (phenom).
     source_type  VARCHAR NOT NULL DEFAULT 'jobcloud' CHECK (source_type IN
                    ('jobcloud', 'nestle', 'successfactors', 'lever', 'workable',
-                    'teamtailor', 'ashby', 'greenhouse')),
+                    'teamtailor', 'ashby', 'greenhouse', 'phenom')),
     source_ref   VARCHAR,
     -- 'suivie' : liste de l'utilisateur ; 'startup' réservé à la phase 2
     -- (section « Startups » du digest).

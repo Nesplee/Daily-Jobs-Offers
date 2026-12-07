@@ -59,7 +59,8 @@ const TECH_TITLE = [
   /\b(r[ée]seaux? (informatiques?|et t[ée]l[ée]com)|syst[eè]mes? et r[ée]seaux?|network|t[ée]l[ée]communications?|cyber\w*|s[ée]curit[ée] (informatique|des syst[eè]mes|it|de l'information)|security (engineer|analyst|specialist|operations)|soc analyst|iam|iga|identity and access)\b/i,
   /\b((applications?|production) support|support (it|informatique|applicatif|utilisateurs?|technique informatique|n[12]|niveau [12])|help ?desk|service desk|technicien(ne)? (support|informatique|it|pc|syst[eè]mes?)|desktop support|workplace engineer)\b/i,
   /\b(erp|automati(on|sation)|rpa|robotic process|low.?code|n8n)\b/i,
-  /\b(qa|quality assurance engineer|test (automation|engineer|manager)|testeur|testeuse|ing[ée]nieur(e)? (de |en )?tests?)\b/i,
+  // "QA" seul désigne aussi l'assurance qualité pharma (Merck) : seulement côté logiciel.
+  /\b((software |test |it )?qa (engineer|tester|automation|analyst|ing[ée]nieur)|software qa|quality assurance engineer|test (automation|engineer|manager)|testeur|testeuse|ing[ée]nieur(e)? (de |en )?tests?)\b/i,
   /\b(erp|sap|crm|salesforce|dynamics|servicenow|odoo|abacus) (consultant|developer|d[ée]veloppeur|specialist|sp[ée]cialiste|analyst|analyste|engineer|ing[ée]nieur|administrat\w*|support)\b/i,
   /\b(consultant|consultante|d[ée]veloppeur|developer|specialist|sp[ée]cialiste|analyst|analyste|engineer|ing[ée]nieur(e)?) (erp|sap|crm|salesforce|dynamics|servicenow|odoo|abacus)\b/i,
   /\b(business analyst|analyste (m[ée]tier|fonctionnel|fonctionnelle|d'affaires|programmeur)|product owner|scrum master|ux|ui)\b/i,

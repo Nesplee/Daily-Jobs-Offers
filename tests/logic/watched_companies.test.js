@@ -76,7 +76,7 @@ test('broad tech filter: IT, data, dev, systems, network, support, automation', 
     'Informaticien de gestion', 'Spécialiste BI / Power BI', 'Ingénieur Systèmes Logistiques', 'Cloud Engineer Compute',
     'Business Analyst IT', 'Automation Engineer (RPA)', 'Cybersecurity Intern', 'Ingénieur de tests logiciels',
     'Consultant SAP FI', 'Application Support Analyst', 'Machine Learning Engineer', 'Product Owner Data',
-    'Ingénieur-e Systèmes Logistiques', 'Gestionnaire ERP', 'Ingénieur / Ingénieure IAM/IGA', 'Computer Vision Engineer',
+    'Ingénieur-e Systèmes Logistiques', 'Gestionnaire ERP', 'QA Engineer', 'Software QA Analyst', 'Ingénieur / Ingénieure IAM/IGA', 'Computer Vision Engineer',
   ]) {
     assert.equal(isWatchedTechTitle(title), true, title);
   }
@@ -87,6 +87,7 @@ test('broad tech filter rejects non-IT titles, sales "developer" titles and appr
     'Conseiller / Conseillère (h/f/x) - 100%', 'Technicien réseau gaz', 'Business Developer Suisse romande',
     'Assistant(e) bilingue', 'Monteur électricien', 'Apprenti·e informaticien·ne CFC', 'Vendeur Salt Mobile',
     'Make it happen: Sales Representative', 'Lingère', 'Application Specialist Ultrasound',
+    'Internship - QA Qualification&Validation (all genders)',
   ]) {
     assert.equal(isWatchedTechTitle(title), false, title);
   }

@@ -1,18 +1,18 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { portalRequestUrl, normalizePortalResponse } = require('../../n8n/logic/normalize_portals.js');
+const { portalRequestUrls, normalizePortalResponse } = require('../../n8n/logic/normalize_portals.js');
 
 const company = (source_type, source_ref, name = 'Acme') => ({ name, source_type, source_ref });
 
 test('builds the public endpoint of each portal', () => {
-  assert.equal(portalRequestUrl(company('lever', 'swissborg')), 'https://api.lever.co/v0/postings/swissborg?mode=json');
-  assert.equal(portalRequestUrl(company('workable', 'unit8')), 'https://apply.workable.com/api/v1/widget/accounts/unit8');
-  assert.equal(portalRequestUrl(company('ashby', 'adaptyv')), 'https://api.ashbyhq.com/posting-api/job-board/adaptyv');
-  assert.equal(portalRequestUrl(company('greenhouse', 'speechify')), 'https://boards-api.greenhouse.io/v1/boards/speechify/jobs');
-  assert.equal(portalRequestUrl(company('teamtailor', 'https://jobs.liip.ch/')), 'https://jobs.liip.ch/jobs.rss');
+  assert.deepEqual(portalRequestUrls(company('lever', 'swissborg')), ['https://api.lever.co/v0/postings/swissborg?mode=json']);
+  assert.deepEqual(portalRequestUrls(company('workable', 'unit8')), ['https://apply.workable.com/api/v1/widget/accounts/unit8']);
+  assert.deepEqual(portalRequestUrls(company('ashby', 'adaptyv')), ['https://api.ashbyhq.com/posting-api/job-board/adaptyv']);
+  assert.deepEqual(portalRequestUrls(company('greenhouse', 'speechify')), ['https://boards-api.greenhouse.io/v1/boards/speechify/jobs']);
+  assert.deepEqual(portalRequestUrls(company('teamtailor', 'https://jobs.liip.ch/')), ['https://jobs.liip.ch/jobs.rss']);
   const feed = 'https://jobsearch.alstom.com/services/rss/job/?locale=fr_FR&keywords=(Switzerland)';
-  assert.equal(portalRequestUrl(company('successfactors', feed)), feed);
-  assert.equal(portalRequestUrl(company('jobcloud', null)), null);
+  assert.deepEqual(portalRequestUrls(company('successfactors', feed)), [feed]);
+  assert.deepEqual(portalRequestUrls(company('jobcloud', null)), []);
 });
 
 test('Lever: one posting per entry, all locations, description kept', () => {
@@ -97,4 +97,24 @@ test('an error page or unexpected shape is reported, not read as zero offers', (
     assert.match(r.error, /réponse inattendue/);
   }
   assert.equal(normalizePortalResponse(company('lever', 'x'), '[]').ok, true); // aucune offre ouverte : pas une panne
+});
+
+test('Phenom (Merck): jobs embedded in the search page, three pages, detail URL from the job id', () => {
+  const ref = 'https://careers.merckgroup.com/global/en/search-results?keywords=Corsier-sur-Vevey';
+  assert.deepEqual(portalRequestUrls(company('phenom', ref)), [ref, ref + '&from=10', ref + '&from=20']);
+  const ddo = (totalHits, jobs) => '<script>phApp.ddo = ' + JSON.stringify({ eagerLoadRefineSearch: { totalHits, hits: jobs.length,
+    data: { jobs } } }) + '; phApp.x = 1;</script>';
+  const job = { jobId: '306497', title: 'Internship in Quality Team - AI Projects - All Genders',
+    cityStateCountry: 'Corsier-sur-Vevey, Vaud, Switzerland', postedDate: '2026-12-01T00:00:00.000+0000',
+    descriptionTeaser: 'We are seeking an intern {with braces}' };
+  const r = normalizePortalResponse(company('phenom', ref, 'Merck'), ddo(13, [job]));
+  assert.deepEqual(r.jobs[0], {
+    source: 'phenompeople.com', source_id: 'careers.merckgroup.com:306497', title: job.title, company: 'Merck',
+    url: 'https://careers.merckgroup.com/global/en/job/306497', location: 'Corsier-sur-Vevey, Vaud, Switzerland',
+    posted_at: '2026-12-01', raw_extra: { portal: true, description: 'We are seeking an intern {with braces}' },
+  });
+  const truncated = normalizePortalResponse(company('phenom', ref, 'Merck'), ddo(31, [job]));
+  assert.equal(truncated.ok, false);
+  assert.match(truncated.error, /pagination tronquée : 31 offres, 30 lues/);
+  assert.equal(normalizePortalResponse(company('phenom', ref), '<html>blocked</html>').ok, false);
 });
