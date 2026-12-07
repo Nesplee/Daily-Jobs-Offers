@@ -76,7 +76,7 @@ test('broad tech filter: IT, data, dev, systems, network, support, automation', 
     'Informaticien de gestion', 'Spécialiste BI / Power BI', 'Ingénieur Systèmes Logistiques', 'Cloud Engineer Compute',
     'Business Analyst IT', 'Automation Engineer (RPA)', 'Cybersecurity Intern', 'Ingénieur de tests logiciels',
     'Consultant SAP FI', 'Application Support Analyst', 'Machine Learning Engineer', 'Product Owner Data',
-    'Ingénieur-e Systèmes Logistiques', 'Gestionnaire ERP', 'QA Engineer', 'Software QA Analyst', 'Ingénieur / Ingénieure IAM/IGA', 'Computer Vision Engineer',
+    'Ingénieur-e Systèmes Logistiques', 'Gestionnaire ERP', 'Founding Product Engineer', 'Founding Engineer', 'QA Engineer', 'Software QA Analyst', 'Ingénieur / Ingénieure IAM/IGA', 'Computer Vision Engineer',
   ]) {
     assert.equal(isWatchedTechTitle(title), true, title);
   }
@@ -157,4 +157,23 @@ test('digest order: priority A, B, C, none, then zone, then company', () => {
   const sorted = sortWatchedOffers([row('Unit8', null, 3), row('Alstom', 'B', 1), row('Tetra Pak', null, 2),
     row('Nestlé', 'A', 1), row('ELCA', null, 3), row('Itecor', 'A', 1)]);
   assert.deepEqual(sorted.map((r) => r.title), ['Itecor', 'Nestlé', 'Alstom', 'Tetra Pak', 'ELCA', 'Unit8']);
+});
+
+test('startups flagged by their source go to the Startups section, Romandie first', () => {
+  const geneva = run({ title: 'Founding AI Engineer', company: 'Aldine', location: 'Geneva, Switzerland',
+    raw_extra: { startup: true } });
+  assert.equal(geneva.matchCategory, 'secondary');
+  assert.deepEqual(geneva.watched, { id: null, name: 'Aldine', priority: null, zone: null, kind: 'startup', romandie: true });
+  const zurich = run({ title: 'Security & ML Engineer (Early Team)', company: 'MB Cyber Security',
+    location: 'Zurich, Switzerland', raw_extra: { startup: true } });
+  assert.equal(zurich.matchCategory, 'secondary'); // toute la Suisse pour les startups
+  assert.equal(zurich.watched.romandie, false);
+  for (const title of ['Tech Co-Founder / CTO', 'Business Co-Founder / CEO', 'Senior Backend Engineer', 'Powertrain Engineer']) {
+    assert.equal(run({ title, company: 'X', location: 'Lausanne', raw_extra: { startup: true } }).matchCategory, 'excluded', title);
+  }
+  // Une startup aussi dans la liste suivie reste dans « Entreprises suivies ».
+  assert.equal(run({ title: 'Data Engineer', company: 'ELCA', location: 'Lausanne', raw_extra: { startup: true } }).watched.kind, 'suivie');
+  const { sortWatchedOffers } = require('../../n8n/logic/watched_companies.js');
+  const rows = [zurich, geneva].map((r) => ({ raw_extra: { watched: r.watched } }));
+  assert.deepEqual(sortWatchedOffers(rows).map((r) => r.raw_extra.watched.name), ['Aldine', 'MB Cyber Security']);
 });

@@ -6,7 +6,7 @@
 // Un enregistrement brut ressemble à :
 //   { _id, name, company, actualCity, cityCategory, jobUrl, activeFrom,
 //     workplace, jobType, expLevel, annualSalaryFrom, annualSalaryTo,
-//     language, filterTags: [...] }
+//     language, filterTags: [...], companyType: 'Startup' | 'Product' | 'Services' }
 // L'URL publique d'une offre est https://swissdevjobs.ch/jobs/<jobUrl>.
 function normalizeSwissDevJobsItem(raw) {
   return {
@@ -30,6 +30,8 @@ function normalizeSwissDevJobsItem(raw) {
       exp_level: raw.expLevel || null,
       language: raw.language || null,
       tags: raw.filterTags || [],
+      // companyType "Startup" : section « Startups » du digest (watched_companies.js).
+      ...(raw.companyType === 'Startup' ? { startup: true } : {}),
     },
   };
 }
