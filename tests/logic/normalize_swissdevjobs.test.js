@@ -46,3 +46,9 @@ test('tolerates missing optional fields', () => {
   assert.equal(out.posted_at, null);
   assert.equal(out.raw_extra.salary_min, null);
 });
+
+test('startups are flagged for the digest "Startups" section, other companies are not', () => {
+  assert.equal(normalizeSwissDevJobsItem({ ...sample, companyType: 'Startup' }).raw_extra.startup, true);
+  assert.equal('startup' in normalizeSwissDevJobsItem({ ...sample, companyType: 'Services' }).raw_extra, false);
+  assert.equal('startup' in normalizeSwissDevJobsItem(sample).raw_extra, false);
+});

@@ -10,7 +10,7 @@ const KNOWN_SOURCES = [
   'jobs.ch', 'jobup.ch', 'job-room.ch', 'jooble.ch', 'adzuna.ch', 'linkedin.com',
   'indeed.ch', 'cern.ch', 'swissdevjobs.ch', 'srgssr.ch', 'nestle.com',
   'jobs.ch IT', 'jobup.ch IT', 'lever.co', 'workable.com', 'ashbyhq.com', 'greenhouse.io',
-  'teamtailor.com', 'successfactors.com', 'phenompeople.com',
+  'teamtailor.com', 'successfactors.com', 'phenompeople.com', 'joinup.ch',
 ];
 
 // Nom utilisé par les marqueurs d'erreur -> valeur de job_listings.source.

@@ -54,7 +54,7 @@ const TECH_TITLE = [
   /\binformati(que|cien|cienne|ker|kerin)\b/i,
   /\b(d[ée]velopp(eur|euse|ement)|developer|programm(eur|euse|er|ierer)|software|logiciels?|full.?stack|back.?end|front.?end|web|mobile (app|developer|engineer))\b/i,
   /\b(data|donn[ée]es|bi(?!-)|business intelligence|analytics|power ?bi|sql|etl|big data|machine learning|ml|ia|ai|intelligence artificielle|llm|genai|deep learning|computer vision)\b/i,
-  /\b(dev ?ops|dev ?sec ?ops|sre|site reliability|cloud|platform engineer|kubernetes)\b/i,
+  /\b(dev ?ops|dev ?sec ?ops|sre|site reliability|cloud|platform engineer|kubernetes|founding (\w+ )?engineer|product engineer)\b/i,
   /\b(syst[eè]mes? (informatiques?|d'information)|ing[ée]nieur(e|-e|\(e\)|·e)? syst[eè]mes?|system(s)? (engineer|administrator|specialist|integrator)|administrat(eur|rice|ion) (syst[eè]mes?|r[ée]seaux?|bases?)|ing[ée]nieur(e)? r[ée]seaux?|sysadmin)\b/i,
   /\b(r[ée]seaux? (informatiques?|et t[ée]l[ée]com)|syst[eè]mes? et r[ée]seaux?|network|t[ée]l[ée]communications?|cyber\w*|s[ée]curit[ée] (informatique|des syst[eè]mes|it|de l'information)|security (engineer|analyst|specialist|operations)|soc analyst|iam|iga|identity and access)\b/i,
   /\b((applications?|production) support|support (it|informatique|applicatif|utilisateurs?|technique informatique|n[12]|niveau [12])|help ?desk|service desk|technicien(ne)? (support|informatique|it|pc|syst[eè]mes?)|desktop support|workplace engineer)\b/i,
@@ -101,24 +101,37 @@ function isWatchedLocation(location, profile, communes, strict) {
     || (communes || []).some((c) => c && lower.includes(String(c).toLowerCase()));
 }
 
+// Un poste de cofondateur n'est pas une offre d'emploi ("Tech Co-Founder /
+// CTO") ; "Founding Engineer" (premier employé) en est une.
+const CO_FOUNDER = /\bco-?founder\b|\bcofondat(eur|rice)\b/i;
+
 // target : résultat de classifyListing (profil). Renvoie le classement final :
 // une offre d'entreprise suivie gardée porte watched (copié dans raw_extra) ;
 // une offre de portail hors Romandie est exclue même si le profil la garde.
+// Une offre marquée startup par sa source (raw_extra.startup : Joinup,
+// swissdevjobs) va dans la section « Startups » : même filtre élargi, toute la
+// Suisse (ces boards sont suisses), la Romandie d'abord (watched.romandie).
 function applyWatched(listing, target, watched, profile) {
   const company = matchWatchedCompany(listing.company, watched);
-  const portal = Boolean(listing.raw_extra && listing.raw_extra.portal);
+  const extra = listing.raw_extra || {};
+  const portal = Boolean(extra.portal);
+  const startup = !company && Boolean(extra.startup);
   const communes = (watched || []).map((w) => w.commune);
   const locationOk = isWatchedLocation(listing.location, profile, communes, portal);
   const result = { ...target, watched: null };
   if (portal && !locationOk) return { ...result, matchCategory: 'excluded' };
-  if (!company) return result;
+  if (!company && !startup) return result;
 
   const level = watchedSeniority(listing.title);
+  const broad = isWatchedTechTitle(listing.title) && level !== 'senior';
   const keep = target.matchCategory !== 'excluded'
-    || (isWatchedTechTitle(listing.title) && level !== 'senior' && locationOk);
+    || (startup ? broad && !CO_FOUNDER.test(listing.title) : broad && locationOk);
   if (!keep) return result;
-  const tag = { id: company.id, name: company.name, priority: company.priority || null,
-    zone: company.zone || null, kind: company.kind || 'suivie' };
+  const tag = startup
+    ? { id: null, name: listing.company || 'Startup', priority: null, zone: null, kind: 'startup',
+      romandie: isWatchedLocation(listing.location, profile, communes, true) }
+    : { id: company.id, name: company.name, priority: company.priority || null,
+      zone: company.zone || null, kind: company.kind || 'suivie' };
   if (target.matchCategory !== 'excluded') return { ...result, watched: tag };
   return {
     ...result,
@@ -129,13 +142,15 @@ function applyWatched(listing, target, watched, profile) {
   };
 }
 
-// Section du digest : priorité A, B, C puis sans priorité, puis zone
-// (1 Riviera, 2 Lavaux, 3 Lausanne), puis entreprise. rows : lignes de
-// job_listings dont raw_extra.watched est renseigné.
+// Section du digest : Romandie avant le reste de la Suisse (startups), puis
+// priorité A, B, C et sans priorité, puis zone (1 Riviera, 2 Lavaux,
+// 3 Lausanne), puis entreprise. rows : lignes de job_listings dont
+// raw_extra.watched est renseigné.
 const ZONE_LABELS = { 1: 'Riviera', 2: 'Lavaux / Est lausannois', 3: 'Lausanne & Ouest' };
 
 function sortWatchedOffers(rows) {
-  const rank = (w) => [w.priority ? 'ABC'.indexOf(w.priority) : 3, w.zone || 9, normalizeCompany(w.name)];
+  const rank = (w) => [w.romandie === false ? 1 : 0, w.priority ? 'ABC'.indexOf(w.priority) : 3, w.zone || 9,
+    normalizeCompany(w.name)];
   return [...rows].sort((a, b) => {
     const ra = rank(a.raw_extra.watched);
     const rb = rank(b.raw_extra.watched);
