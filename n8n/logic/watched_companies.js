@@ -67,7 +67,7 @@ const TECH_TITLE = [
 const APPRENTICE = /\b(apprenti(e)?|apprentissage|lehrstelle|lernende[rn]?)\b/i;
 // La liste habituelle (job_targeting) moins "confirmé" et "expérimenté" : les
 // postes confirmés sont voulus ici. Une mention junior/stage dans le titre l'emporte.
-const WATCHED_SENIOR_TITLE = /\b(senior|sr\.?|lead|principal|staff|head|chief|manager|director|directeur|directrice|architect|architecte|expert|experte|chef|cheffe|responsable|vp|leiter|leiterin)\b/i;
+const WATCHED_SENIOR_TITLE = /\b(senior|sr\.?|lead|principal|staff|head|chief|manager|director|directeur|directrice|architect|architecte|expert|experte|chef|cheffe|responsable|vp|leiter|leiterin|leader)\b/i;
 
 // Métiers du profil, sauf "application support" : son "Application Specialist"
 // désigne aussi du matériel médical ("Application Specialist Ultrasound").
@@ -128,6 +128,24 @@ function applyWatched(listing, target, watched, profile) {
   };
 }
 
+// Section du digest : priorité A, B, C puis sans priorité, puis zone
+// (1 Riviera, 2 Lavaux, 3 Lausanne), puis entreprise. rows : lignes de
+// job_listings dont raw_extra.watched est renseigné.
+const ZONE_LABELS = { 1: 'Riviera', 2: 'Lavaux / Est lausannois', 3: 'Lausanne & Ouest' };
+
+function sortWatchedOffers(rows) {
+  const rank = (w) => [w.priority ? 'ABC'.indexOf(w.priority) : 3, w.zone || 9, normalizeCompany(w.name)];
+  return [...rows].sort((a, b) => {
+    const ra = rank(a.raw_extra.watched);
+    const rb = rank(b.raw_extra.watched);
+    for (let i = 0; i < ra.length; i++) {
+      if (ra[i] < rb[i]) return -1;
+      if (ra[i] > rb[i]) return 1;
+    }
+    return 0;
+  });
+}
+
 module.exports = {
-  normalizeCompany, matchWatchedCompany, isWatchedTechTitle, watchedSeniority, isWatchedLocation, applyWatched,
+  ZONE_LABELS, sortWatchedOffers, normalizeCompany, matchWatchedCompany, isWatchedTechTitle, watchedSeniority, isWatchedLocation, applyWatched,
 };

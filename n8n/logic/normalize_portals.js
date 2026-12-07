@@ -23,8 +23,9 @@ function portalRequestUrl(company) {
 }
 
 function plainText(html) {
+  // Les flux RSS échappent le HTML une fois de plus ("&lt;p&gt;", "&amp;amp;").
   return String(html || '')
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
     .replace(/<[^>]*>/g, ' ')
     .replace(/&nbsp;/g, ' ').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ')

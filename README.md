@@ -93,8 +93,8 @@ This isn't a scraper that just fetches and stores. A handful of decisions separa
 <table width="100%">
 <tr><th width="22%">Source</th><th>Integration notes<img src=".assets/spacer.png" width="900" height="1" alt="" /></th></tr>
 <tr><td colspan="2" align="right"><img src=".assets/badges/html-scraping.png" height="22" alt="HTML Scraping" /></td></tr>
-<tr><td align="center"><code>jobs.ch</code></td><td>Parsed from the page's <code>&lt;script type="application/ld+json"&gt;</code> block instead of CSS classes, since the structured JSON-LD is kept for SEO and survives layout changes that would break a CSS-based scraper.</td></tr>
-<tr><td align="center"><code>jobup.ch</code></td><td>Same publisher and template as jobs.ch (JobCloud), same JSON-LD extraction logic. Canton filtering via a repeated <code>region</code> query parameter, with region codes found by brute-forcing IDs and reading each page's confirmation title.</td></tr>
+<tr><td align="center"><code>jobs.ch</code></td><td>Parsed from the application state the page embeds (<code>__INIT__ = {...}</code>, <a href="n8n/logic/normalize_jobcloud.js"><code>normalize_jobcloud.js</code></a>) instead of CSS classes. The search-results JSON-LD the pipeline used to read disappeared on 26.11.2026 and the source silently fell to zero for twelve days: an unreadable page now emits an error marker. Search became "semantic" at the same time (a company name returns unrelated offers), which <code>Filter by profile</code> absorbs.</td></tr>
+<tr><td align="center"><code>jobup.ch</code></td><td>Same publisher and template as jobs.ch (JobCloud), same extraction logic. Canton filtering via a repeated <code>region</code> query parameter, with region codes found by brute-forcing IDs and reading each page's confirmation title. Both sites are also read once a day by IT category for the watched companies (see below).</td></tr>
 <tr><td align="center">LinkedIn</td><td>Unauthenticated guest search endpoint returning HTML job cards (10 per keyword), restricted to the last 7 days so Monday's run still covers weekend postings. The canonical <code>/jobs/view/&lt;id&gt;</code> URL is rebuilt from the card's <code>data-entity-urn</code>, since card links carry per-request tracking parameters. Requests are spaced 2 seconds apart.</td></tr>
 
 <tr><td colspan="2" align="right"><img src=".assets/badges/rest-api.png" height="22" alt="REST API" /></td></tr>
@@ -104,6 +104,8 @@ This isn't a scraper that just fetches and stores. A handful of decisions separa
 <tr><td align="center"><code>swissdevjobs.ch</code></td><td>Public JSON endpoint returning every Swiss tech posting in one call, also run once per profile. One of the few sources exposing salary ranges, kept in <code>raw_extra</code>.</td></tr>
 <tr><td align="center">SRG SSR (RTS)</td><td>The group's public career center serves every open position of all units (RTS, SRF, RSI...) in one HTML page, so it runs once per profile. No publication date is exposed.</td></tr>
 <tr><td align="center">Nestlé</td><td>Public RSS feed of the careers site. It returns at most 20 postings per query with no pagination, so it is queried once per Romandie site (Vevey, Lausanne, Orbe...) and the site's canton is added to the location.</td></tr>
+
+<tr><td align="center">Watched companies</td><td>A list of ~90 employers (<code>watched_companies</code>) gets its own section at the top of the digest, with a broader filter: any IT, data, dev, BI, AI, automation, systems, network or support role, junior or confirmed, never senior/lead/head/manager/director. Offers come from every source, matched on the employer name (<a href="n8n/logic/watched_companies.js"><code>watched_companies.js</code></a>: accents and legal forms removed, alias must start the name, short aliases must be the whole name), plus two dedicated feeds: the full IT category of jobup.ch (Suisse romande) and jobs.ch (per romand canton), ~25 pages a day, and the public career APIs of the companies that have one (Lever, Workable, Ashby, Greenhouse job boards, Teamtailor and SuccessFactors RSS, <a href="n8n/logic/normalize_portals.js"><code>normalize_portals.js</code></a>). Portal offers must name a romand place: "Remote" from a global board is not Suisse romande. Workday portals answer 429 to datacenter IPs and are left to jobup/jobs.ch/LinkedIn.</td></tr>
 
 <tr><td colspan="2" align="right"><img src=".assets/badges/reverse-engineered.png" height="22" alt="Reverse-Engineered Endpoint" /></td></tr>
 <tr><td align="center">Job-Room</td><td>The documented SECO API only lets an employer manage its own listings; the public search runs on an undocumented, unauthenticated endpoint (<code>POST jobadservice/api/jobAdvertisements/_search</code>) found by inspecting the search page's network traffic. Canton filtering parameters were recovered by triggering 400 errors that leaked the server-side DTO field names.</td></tr>
@@ -120,9 +122,10 @@ This isn't a scraper that just fetches and stores. A handful of decisions separa
 <a name="data-model"></a>
 <h2 align="center">Data Model</h2>
 
-Two tables carry the whole pipeline (see [`migrations/`](migrations) for the full history):
+Three tables carry the whole pipeline (see [`migrations/`](migrations) for the full history):
 
 - **`search_profiles`** holds the search configuration (name, keywords, locations, minimum salary, active flag), edited manually in the database. Migrations create the schema, never the data.
+- **`watched_companies`** (migration 011) lists the employers watched for the digest's first section: name, aliases matched against `job_listings.company`, town, zone (1 Riviera, 2 Lavaux, 3 Lausanne), priority A/B/C, career portal (`source_type`/`source_ref`), `kind` (`suivie`, or `startup` for a future section) and why coverage is partial (`coverage_note`). Loaded once from the user's spreadsheet by [`scripts/import_watched_companies.py`](scripts/import_watched_companies.py) (personal columns are never read), then edited in SQL; re-running the import never overwrites a row. A matched listing carries `raw_extra.watched`.
 - **`job_listings`** holds the collected listings, deduplicated by `UNIQUE(source, source_id)` through an `ON CONFLICT` upsert, then across sources at digest time by the `dedup_company`/`dedup_title` functions ([`n8n/sql/select_digest_offers.sql`](n8n/sql/select_digest_offers.sql)). Key columns: `match_score`/`match_category` (the primary/secondary scoring tier), `is_read`/`is_favorite` (meant for manual marking and exempt from cleanup, but never set in practice: listings are reviewed in `second_brain`), `notified_at` (tracked separately from `created_at` so a listing re-upserted on a later day is not silently skipped by the digest), and `raw_extra` (a JSONB field holding whatever each source exposes beyond the shared columns, with no fixed schema between sources).
 
 > [!NOTE]
@@ -219,6 +222,9 @@ node --test tests/logic/*.test.js
 ./tests/db/test_upsert_query.sh
 ./tests/db/test_digest_dedup.sh
 ./tests/db/test_role_privileges.sh
+
+# Self-contained (throwaway Postgres container, never the production database)
+./tests/db/test_watched_companies.sh
 ```
 
 <img src=".assets/divider.png" width="100%" alt="" />

@@ -99,7 +99,7 @@ test('seniority: confirmed roles are kept, senior/lead/head/manager/director are
   assert.equal(watchedSeniority('Stagiaire en analyse de données IT'), 'junior');
   assert.equal(watchedSeniority('Junior Project Manager IT'), 'junior');
   for (const title of ['Senior Full-Stack Software Engineer', 'Tech Lead Android', 'Head of Data', 'IT Manager',
-    'Directeur des systèmes d\'information', 'Responsable IT']) {
+    'Directeur des systèmes d\'information', 'Responsable IT', 'Group Leader Bioinformatics & Data Analytics']) {
     assert.equal(watchedSeniority(title), 'senior', title);
   }
 });
@@ -148,4 +148,12 @@ test('portal jobs outside Suisse romande are excluded even when the profile woul
   const local = { title: 'Software Engineer', company: 'Alstom', location: 'Villeneuve, CH', raw_extra: { portal: true } };
   assert.equal(run(local).matchCategory, 'secondary');
   assert.equal(run(local).watched.name, 'Alstom');
+});
+
+test('digest order: priority A, B, C, none, then zone, then company', () => {
+  const { sortWatchedOffers } = require('../../n8n/logic/watched_companies.js');
+  const row = (n, priority, zone) => ({ title: n, raw_extra: { watched: { name: n, priority, zone } } });
+  const sorted = sortWatchedOffers([row('Unit8', null, 3), row('Alstom', 'B', 1), row('Tetra Pak', null, 2),
+    row('Nestlé', 'A', 1), row('ELCA', null, 3), row('Itecor', 'A', 1)]);
+  assert.deepEqual(sorted.map((r) => r.title), ['Itecor', 'Nestlé', 'Alstom', 'Tetra Pak', 'ELCA', 'Unit8']);
 });
