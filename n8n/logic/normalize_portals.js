@@ -1,0 +1,163 @@
+// Portails carrière publics des entreprises suivies (watched_companies.
+// source_type / source_ref), interrogés une fois par jour en texte brut
+// (responseFormat text : n8n découperait un tableau JSON en plusieurs items et
+// l'appariement requête -> réponse serait perdu). Seules des API publiques
+// prévues pour être lues : Lever, Workable (widget), Ashby, Greenhouse (job
+// boards), flux RSS Teamtailor et SuccessFactors. Workday (Logitech, Swisscom)
+// répond 429 aux IP de datacenter : non couvert, voir coverage_note.
+
+const MAX_DESCRIPTION_LENGTH = 3000;
+
+const PORTALS = {
+  lever: { source: 'lever.co', url: (ref) => 'https://api.lever.co/v0/postings/' + encodeURIComponent(ref) + '?mode=json' },
+  workable: { source: 'workable.com', url: (ref) => 'https://apply.workable.com/api/v1/widget/accounts/' + encodeURIComponent(ref) },
+  ashby: { source: 'ashbyhq.com', url: (ref) => 'https://api.ashbyhq.com/posting-api/job-board/' + encodeURIComponent(ref) },
+  greenhouse: { source: 'greenhouse.io', url: (ref) => 'https://boards-api.greenhouse.io/v1/boards/' + encodeURIComponent(ref) + '/jobs' },
+  teamtailor: { source: 'teamtailor.com', url: (ref) => String(ref).replace(/\/+$/, '') + '/jobs.rss' },
+  successfactors: { source: 'successfactors.com', url: (ref) => String(ref) },
+};
+
+function portalRequestUrl(company) {
+  const portal = PORTALS[company.source_type];
+  return portal && company.source_ref ? portal.url(company.source_ref) : null;
+}
+
+function plainText(html) {
+  return String(html || '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAX_DESCRIPTION_LENGTH) || null;
+}
+
+function tag(xml, name) {
+  const m = xml.match(new RegExp('<' + name + '>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</' + name + '>'));
+  return m ? m[1].trim() : '';
+}
+
+function isoDate(value) {
+  const d = new Date(value);
+  return value && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : null;
+}
+
+const unique = (values) => [...new Set(values.filter(Boolean))];
+
+const PARSERS = {
+  lever: (body) => {
+    const data = JSON.parse(body);
+    if (!Array.isArray(data)) return null;
+    return data.map((p) => ({
+      id: p.id,
+      title: p.text,
+      url: p.hostedUrl,
+      location: unique((p.categories && p.categories.allLocations) || [p.categories && p.categories.location]).join(' / '),
+      posted_at: isoDate(p.createdAt),
+      description: plainText(p.descriptionPlain || p.description),
+    }));
+  },
+  // Une ligne par lieu pour la même offre (shortcode) : regroupées.
+  workable: (body) => {
+    const data = JSON.parse(body);
+    if (!data || !Array.isArray(data.jobs)) return null;
+    const byCode = new Map();
+    for (const j of data.jobs) {
+      const entry = byCode.get(j.shortcode) || { id: j.shortcode, title: j.title, url: j.url, places: [],
+        posted_at: isoDate(j.published_on || j.created_at), description: null };
+      entry.places.push([j.city, j.country].filter(Boolean).join(', '));
+      byCode.set(j.shortcode, entry);
+    }
+    return [...byCode.values()].map(({ places, ...job }) => ({ ...job, location: unique(places).join(' / ') }));
+  },
+  ashby: (body) => {
+    const data = JSON.parse(body);
+    if (!data || !Array.isArray(data.jobs)) return null;
+    return data.jobs.filter((j) => j.isListed !== false).map((j) => ({
+      id: j.id,
+      title: j.title,
+      url: j.jobUrl,
+      location: unique([j.location, ...(j.secondaryLocations || []).map((s) => s.location)]).join(' / '),
+      posted_at: isoDate(j.publishedAt),
+      description: plainText(j.descriptionPlain),
+    }));
+  },
+  greenhouse: (body) => {
+    const data = JSON.parse(body);
+    if (!data || !Array.isArray(data.jobs)) return null;
+    return data.jobs.map((j) => ({
+      id: String(j.id),
+      title: j.title,
+      url: j.absolute_url,
+      location: j.location ? j.location.name : null,
+      posted_at: isoDate(j.first_published || j.updated_at),
+      description: null,
+    }));
+  },
+  teamtailor: (body) => {
+    if (!String(body).includes('<rss')) return null;
+    return String(body).split('<item>').slice(1).map((item) => {
+      const places = [...item.matchAll(/<tt:location>([\s\S]*?)<\/tt:location>/g)]
+        .map((m) => [tag(m[1], 'tt:city'), tag(m[1], 'tt:country')].filter(Boolean).join(', '));
+      return {
+        id: tag(item, 'guid'),
+        title: plainText(tag(item, 'title')),
+        url: tag(item, 'link'),
+        location: unique(places).join(' / ') || (tag(item, 'remoteStatus') === 'fully' ? 'Remote' : null),
+        posted_at: isoDate(tag(item, 'pubDate')),
+        description: plainText(tag(item, 'description')),
+      };
+    });
+  },
+  // Même flux que Nestlé (n8n/logic/normalize_nestle.js) : lieu entre
+  // parenthèses à la fin du titre, identifiant = dernier segment numérique du
+  // lien. "No jobs currently available" (lien sans identifiant) est ignoré.
+  successfactors: (body) => {
+    if (!String(body).includes('<rss')) return null;
+    return String(body).split('<item>').slice(1).map((item) => {
+      const link = tag(item, 'link').replace(/&amp;/g, '&').split('?')[0];
+      const id = (link.match(/\/(\d+)\/?$/) || [])[1];
+      const rawTitle = plainText(tag(item, 'title')) || '';
+      const place = (rawTitle.match(/\(([^()]*)\)\s*$/) || [])[1] || null;
+      return {
+        id,
+        title: place ? rawTitle.slice(0, rawTitle.lastIndexOf('(')).trim() : rawTitle,
+        url: link,
+        location: place,
+        posted_at: isoDate(tag(item, 'pubDate')),
+        description: plainText(tag(item, 'description')),
+      };
+    }).filter((job) => job.id);
+  },
+};
+
+// company : ligne de watched_companies ; body : réponse texte du portail.
+// -> { ok, jobs (format job_listings), error }
+function normalizePortalResponse(company, body) {
+  const parse = PARSERS[company.source_type];
+  if (!parse) return { ok: false, jobs: [], error: 'type de portail inconnu : ' + company.source_type };
+  let raw;
+  try {
+    raw = parse(body);
+  } catch (e) {
+    raw = null;
+  }
+  if (!raw) {
+    return { ok: false, jobs: [], error: company.name + ' : réponse inattendue — ' + String(body).slice(0, 200) };
+  }
+  // Les identifiants ne sont uniques que par compte : préfixés par la référence.
+  const key = String(company.source_ref).replace(/^https?:\/\//, '').split(/[/?]/)[0];
+  const jobs = raw.filter((j) => j.id && j.title && j.url).map((j) => ({
+    source: PORTALS[company.source_type].source,
+    source_id: key + ':' + j.id,
+    title: j.title,
+    company: company.name,
+    url: j.url,
+    location: j.location || null,
+    posted_at: j.posted_at,
+    raw_extra: { portal: true, ...(j.description ? { description: j.description } : {}) },
+  }));
+  return { ok: true, jobs };
+}
+
+module.exports = { PORTALS, portalRequestUrl, normalizePortalResponse };

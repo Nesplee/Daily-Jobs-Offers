@@ -113,7 +113,7 @@ function seniority(title, description) {
 // Romandie n'est jamais complète (Schlieren, Sursee passaient). Une offre
 // est gardée si sa localisation cite un canton romand ou une ville du
 // profil, ou si elle ne précise rien de plus que le pays (bénéfice du doute).
-const ROMAND_CANTONS = /\b(ge|vd|ne|fr|vs|ju|gen[èe]ve|geneva|genf|vaud|waadt|neuch[âa]tel|neuenburg|fribourg|freiburg|valais|wallis|jura)\b/i;
+const ROMAND_CANTONS = /\b(romand(e|ie)?|ge|vd|ne|fr|vs|ju|gen[èe]ve|geneva|genf|vaud|waadt|neuch[âa]tel|neuenburg|fribourg|freiburg|valais|wallis|jura)\b/i;
 // Le Haut-Valais est germanophone, même s'il est en "VS"/"Wallis".
 const UPPER_VALAIS = /\b(brig|brigue|visp|vi[èe]ge|zermatt|naters|leuk|loèche)\b/i;
 const COUNTRY_ONLY = /\b(switzerland|suisse|schweiz|svizzera|ch|remote|t[ée]l[ée]travail|hybrid|hybride|kanton|canton)\b/gi;
@@ -170,4 +170,5 @@ function classifyListing(listing, profile) {
 
 module.exports = {
   classifyListing, matchedRoles, seniority, requiredYears, isRomandieLocation, profileRole,
+  locationMatches, ROLE_PATTERNS, NOT_A_TECH_ROLE, JUNIOR_TITLE, ROMAND_CANTONS,
 };
