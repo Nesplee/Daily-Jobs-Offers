@@ -58,7 +58,7 @@ test('seniority: more than three required years in the description means senior'
 });
 
 test('location whitelist keeps all of Suisse romande and drops the rest', () => {
-  for (const loc of ['Genf GE', 'Kanton Genf, Schweiz', 'Nyon, VD', 'Martigny', 'Sitten, Wallis', 'Freiburg, FR', 'Aigle', 'Switzerland', '']) {
+  for (const loc of ['Genf GE', 'Kanton Genf, Schweiz', 'Nyon, VD', 'Martigny', 'Sitten, Wallis', 'Freiburg, FR', 'Aigle', 'Switzerland', '', 'Suisse romande', 'Romandie']) {
     assert.equal(isRomandieLocation(loc, profile), true, loc);
   }
   for (const loc of ['Schlieren', 'Sursee', 'Zürich', 'Bern, BE', 'Brig, VS']) {
