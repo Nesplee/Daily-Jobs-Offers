@@ -9,3 +9,7 @@ logs/
 
 # Archives locales (couvertes par restic, pas par git)
 archive/
+
+# Briefs de mission (données perso, jamais publiés ; sauvegardés par restic)
+BRIEF.md
+briefs/
