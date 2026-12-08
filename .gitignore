@@ -13,3 +13,4 @@ archive/
 # Briefs de mission (données perso, jamais publiés ; sauvegardés par restic)
 BRIEF.md
 briefs/
+__pycache__/
