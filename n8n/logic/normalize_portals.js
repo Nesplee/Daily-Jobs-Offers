@@ -9,12 +9,18 @@
 const { jsonObjectAt } = require('./normalize_jobcloud');
 
 const MAX_DESCRIPTION_LENGTH = 3000;
+// raw_extra.description_full, lue en priorité par second_brain.
+const MAX_FULL_LENGTH = 20000;
+const MIN_FULL_LENGTH = 200;
+// Flux Teamtailor : 100 offres par page, pages demandées d'avance (?offset=).
+const TEAMTAILOR_PAGES = 3;
+const TEAMTAILOR_PAGE_SIZE = 100;
 // Phenom : 10 offres par page, pages demandées d'avance (from=0, 10, 20).
 const PHENOM_PAGES = 3;
 
 const PORTALS = {
   lever: { source: 'lever.co', url: (ref) => 'https://api.lever.co/v0/postings/' + encodeURIComponent(ref) + '?mode=json' },
-  workable: { source: 'workable.com', url: (ref) => 'https://apply.workable.com/api/v1/widget/accounts/' + encodeURIComponent(ref) },
+  workable: { source: 'workable.com', url: (ref) => 'https://apply.workable.com/api/v1/widget/accounts/' + encodeURIComponent(ref) + '?details=true' },
   ashby: { source: 'ashbyhq.com', url: (ref) => 'https://api.ashbyhq.com/posting-api/job-board/' + encodeURIComponent(ref) },
   greenhouse: { source: 'greenhouse.io', url: (ref) => 'https://boards-api.greenhouse.io/v1/boards/' + encodeURIComponent(ref) + '/jobs' },
   teamtailor: { source: 'teamtailor.com', url: (ref) => String(ref).replace(/\/+$/, '') + '/jobs.rss' },
@@ -27,6 +33,9 @@ function portalRequestUrls(company) {
   const portal = PORTALS[company.source_type];
   if (!portal || !company.source_ref) return [];
   const url = portal.url(company.source_ref);
+  if (company.source_type === 'teamtailor') {
+    return Array.from({ length: TEAMTAILOR_PAGES }, (_, i) => (i === 0 ? url : url + '?offset=' + i * TEAMTAILOR_PAGE_SIZE));
+  }
   if (company.source_type !== 'phenom') return [url];
   return Array.from({ length: PHENOM_PAGES }, (_, i) => (i === 0 ? url : url + '&from=' + i * 10));
 }
@@ -39,7 +48,7 @@ function plainText(html) {
     .replace(/&nbsp;/g, ' ').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, MAX_DESCRIPTION_LENGTH) || null;
+    .slice(0, MAX_FULL_LENGTH) || null;
 }
 
 function tag(xml, name) {
@@ -64,7 +73,8 @@ const PARSERS = {
       url: p.hostedUrl,
       location: unique((p.categories && p.categories.allLocations) || [p.categories && p.categories.location]).join(' / '),
       posted_at: isoDate(p.createdAt),
-      description: plainText(p.descriptionPlain || p.description),
+      description: plainText([p.descriptionPlain || p.description,
+        ...(p.lists || []).map((l) => l.text + ' ' + l.content), p.additionalPlain].filter(Boolean).join(' ')),
     }));
   },
   // Une ligne par lieu pour la même offre (shortcode) : regroupées.
@@ -74,7 +84,7 @@ const PARSERS = {
     const byCode = new Map();
     for (const j of data.jobs) {
       const entry = byCode.get(j.shortcode) || { id: j.shortcode, title: j.title, url: j.url, places: [],
-        posted_at: isoDate(j.published_on || j.created_at), description: null };
+        posted_at: isoDate(j.published_on || j.created_at), description: plainText(j.description) };
       entry.places.push([j.city, j.country].filter(Boolean).join(', '));
       byCode.set(j.shortcode, entry);
     }
@@ -157,14 +167,15 @@ const PARSERS = {
       url: jobUrl + j.jobId,
       location: j.cityStateCountry || [j.city, j.country].filter(Boolean).join(', '),
       posted_at: isoDate(j.postedDate),
-      description: plainText(j.descriptionTeaser),
+      teaser: plainText(j.descriptionTeaser),
     }));
   },
 };
 
 // company : ligne de watched_companies ; body : réponse texte du portail.
-// -> { ok, jobs (format job_listings), error }
-function normalizePortalResponse(company, body) {
+// -> { ok, jobs (format job_listings), error }. url : la requête (pagination
+// Teamtailor) ; ok = false peut accompagner des offres, gardées.
+function normalizePortalResponse(company, body, url) {
   const parse = PARSERS[company.source_type];
   if (!parse) return { ok: false, jobs: [], error: 'type de portail inconnu : ' + company.source_type };
   let raw;
@@ -189,8 +200,17 @@ function normalizePortalResponse(company, body) {
     url: j.url,
     location: j.location || null,
     posted_at: j.posted_at,
-    raw_extra: { portal: true, ...(j.description ? { description: j.description } : {}) },
+    raw_extra: {
+      portal: true,
+      ...(j.description || j.teaser ? { description: (j.description || j.teaser).slice(0, MAX_DESCRIPTION_LENGTH) } : {}),
+      ...(j.description && j.description.length >= MIN_FULL_LENGTH ? { description_full: j.description } : {}),
+    },
   }));
+  const lastPage = '?offset=' + (TEAMTAILOR_PAGES - 1) * TEAMTAILOR_PAGE_SIZE;
+  if (company.source_type === 'teamtailor' && String(url).endsWith(lastPage) && raw.length >= TEAMTAILOR_PAGE_SIZE) {
+    return { ok: false, jobs,
+      error: company.name + ' : pagination tronquée : plus de ' + TEAMTAILOR_PAGES * TEAMTAILOR_PAGE_SIZE + ' offres' };
+  }
   return { ok: true, jobs };
 }
 

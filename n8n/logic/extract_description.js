@@ -63,6 +63,7 @@ function detailUrl(listing) {
     case 'srgssr.ch':
     case 'nestle.com':
     case 'swissdevjobs.ch':
+    case 'phenompeople.com':
       return listing.url || null;
     default:
       return null;
@@ -136,7 +137,7 @@ function fromSwissDevJobs(html) {
     .join('\n\n');
 }
 
-// jobs.ch, jobup.ch, SRG SSR, Nestlé : le JobPosting schema.org que ces
+// jobs.ch, jobup.ch, SRG SSR, Phenom (Merck) : le JobPosting schema.org que ces
 // sites publient pour le référencement. SRG met tâches et profil dans des
 // champs à part, ajoutés s'ils ne sont pas déjà dans la description.
 function fromJsonLd(html) {
@@ -144,11 +145,28 @@ function fromJsonLd(html) {
   // Offre expirée : jobs.ch et jobup.ch redirigent vers la liste de sa
   // catégorie (HTTP 200), qui ne publie qu'un ItemList d'autres offres.
   if (!posting) return /"@type"\s*:\s*"ItemList"/.test(html) ? { expired: true } : null;
-  const description = htmlToText(posting.description);
+  // Phenom échappe le HTML ("&lt;p&gt;") : décodé avant de retirer les balises.
+  const raw = String(posting.description || '');
+  const description = htmlToText(/&lt;\/?[a-z]/i.test(raw) ? decodeEntities(raw) : raw);
   const extras = ['responsibilities', 'qualifications', 'skills', 'jobBenefits']
     .map((key) => (typeof posting[key] === 'string' ? htmlToText(posting[key]) : ''))
     .filter((text) => text && !description.includes(text.slice(0, 80)));
   return [description, ...extras].filter(Boolean).join('\n\n');
+}
+
+// Nestlé (SuccessFactors) n'a plus de JSON-LD, seulement des microdonnées :
+// le texte est dans <span class="jobdescription">, qui contient d'autres span.
+function fromJobDescriptionSpan(html) {
+  const start = html.indexOf('<span class="jobdescription">');
+  if (start === -1) return null;
+  const spans = /<span\b|<\/span>/g;
+  spans.lastIndex = start;
+  let depth = 0;
+  for (let m = spans.exec(html); m; m = spans.exec(html)) {
+    depth += m[0] === '</span>' ? -1 : 1;
+    if (depth === 0) return htmlToText(html.slice(start, m.index));
+  }
+  return null;
 }
 
 // Renvoie { text } ou { error } : une page qui a changé de structure doit se
@@ -169,8 +187,11 @@ function extractDescription(source, body) {
       case 'jobs.ch':
       case 'jobup.ch':
       case 'srgssr.ch':
-      case 'nestle.com':
+      case 'phenompeople.com':
         text = fromJsonLd(String(body || ''));
+        break;
+      case 'nestle.com':
+        text = fromJobDescriptionSpan(String(body || '')) || fromJsonLd(String(body || ''));
         break;
       case 'swissdevjobs.ch':
         text = fromSwissDevJobs(String(body || ''));

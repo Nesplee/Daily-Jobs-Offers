@@ -116,3 +116,11 @@ test('keeps an application administrator asking for two years of experience', ()
   };
   assert.equal(classifyListing(listing, WIDE_PROFILE).matchCategory, 'secondary');
 });
+
+test('noise seen on 2026-12-08 is not a tech role, neighbouring IT titles still are', () => {
+  const { NOT_A_TECH_ROLE } = require('../../n8n/logic/job_targeting.js');
+  for (const t of ['People Developer Prestations Accidents', 'Programmeur - régleur', 'Programmeur CNC',
+    'Programmeur de machines à commande numérique', 'System Engineer – Electrical and Wiring']) assert.ok(NOT_A_TECH_ROLE.test(t), t);
+  for (const t of ['Software Engineer - Industrial Automation & CNC Machines', 'Analyste-programmeur', 'System Engineer',
+    'Systems Engineer - Linux', 'Software Developer']) assert.ok(!NOT_A_TECH_ROLE.test(t), t);
+});

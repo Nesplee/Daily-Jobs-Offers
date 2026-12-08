@@ -64,7 +64,10 @@ const ROLE_PATTERNS = {
 
 // "Business Developer" et "Développeur commercial" contiennent "developer"
 // mais sont des postes de vente.
-const NOT_A_TECH_ROLE = /\b(business develop|d[ée]veloppeu(r|se) (commercial|d'affaires|business)|d[ée]veloppement (commercial|des affaires)|sales)/i;
+// Même chose pour le bruit relevé le 08.12.2026 : "People Developer" (RH),
+// "Programmeur - régleur" et commande numérique (usinage), "System Engineer –
+// Electrical" (électricité, mécanique).
+const NOT_A_TECH_ROLE = /\b(business develop|d[ée]veloppeu(r|se) (commercial|d'affaires|business)|d[ée]veloppement (commercial|des affaires)|sales|people develop|r[ée]gleu(r|se)\b|programm\w+ (de |sur )?(machines? (à )?commandes? num|cnc\b)|syst[eè]ms? engineer\W+(electrical|mechanical|wiring)\b)/i;
 
 const SENIOR_TITLE = /\b(senior|sr\.?|lead|principal|staff|head|chief|manager|director|directeur|directrice|architect|architecte|expert|experte|confirm[ée]e?|exp[ée]riment[ée]e?|chef|cheffe|responsable|vp|leiter|leiterin)\b/i;
 

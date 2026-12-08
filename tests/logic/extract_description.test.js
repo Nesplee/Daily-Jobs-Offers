@@ -96,3 +96,11 @@ test('errors are explicit: page changed, teaser only, broken JSON, unsupported s
   assert.match(extractDescription('cern.ch', '{oops').error, /^réponse illisible/);
   assert.deepEqual(extractDescription('adzuna.ch', 'x'), { error: 'source sans page de détail' });
 });
+
+test('Nestlé: text of the nested jobdescription span; Phenom: escaped JSON-LD', () => {
+  const body = 'Une phrase de description assez longue. '.repeat(8);
+  const nestle = extractDescription('nestle.com', `<span itemprop="description"><span class="jobdescription"><p><span>${body}</span></p></span></span><span>pied</span>`);
+  assert.equal(nestle.text, body.trim());
+  const ld = JSON.stringify({ '@type': 'JobPosting', description: `&lt;p&gt;${body}&lt;/p&gt;` });
+  assert.equal(extractDescription('phenompeople.com', `<script type="application/ld+json">${ld}</script>`).text, body.trim());
+});
