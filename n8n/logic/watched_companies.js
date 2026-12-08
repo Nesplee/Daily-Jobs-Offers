@@ -6,7 +6,7 @@
 // Dans n8n ("Filter by profile"), ce code suit la copie de job_targeting.js,
 // dont il réutilise les fonctions : le require ci-dessous n'est pas copié.
 const {
-  ROLE_PATTERNS, NOT_A_TECH_ROLE, JUNIOR_TITLE, ROMAND_CANTONS, isRomandieLocation, locationMatches,
+  ROLE_PATTERNS, NOT_A_TECH_ROLE, JUNIOR_TITLE, ROMAND_CANTONS, UPPER_VALAIS, isRomandieLocation, locationMatches,
 } = require('./job_targeting');
 
 // Formes juridiques retirées avant comparaison ("Itecor Suisse SA" -> "itecor suisse").
@@ -95,7 +95,7 @@ function watchedSeniority(title) {
 function isWatchedLocation(location, profile, communes, strict) {
   if (!strict) return isRomandieLocation(location, profile);
   const text = String(location || '');
-  if (!text.trim()) return false;
+  if (!text.trim() || UPPER_VALAIS.test(text)) return false;
   const lower = text.toLowerCase();
   return ROMAND_CANTONS.test(text) || locationMatches(text, profile)
     || (communes || []).some((c) => c && lower.includes(String(c).toLowerCase()));
@@ -109,8 +109,8 @@ const CO_FOUNDER = /\bco-?founder\b|\bcofondat(eur|rice)\b/i;
 // une offre d'entreprise suivie gardée porte watched (copié dans raw_extra) ;
 // une offre de portail hors Romandie est exclue même si le profil la garde.
 // Une offre marquée startup par sa source (raw_extra.startup : Joinup,
-// swissdevjobs) va dans la section « Startups » : même filtre élargi, toute la
-// Suisse (ces boards sont suisses), la Romandie d'abord (watched.romandie).
+// swissdevjobs) va dans la section « Startups » : même filtre élargi, lieu
+// romand explicite exigé (le reste de la Suisse est écarté).
 function applyWatched(listing, target, watched, profile) {
   const company = matchWatchedCompany(listing.company, watched);
   const extra = listing.raw_extra || {};
@@ -121,6 +121,8 @@ function applyWatched(listing, target, watched, profile) {
   const result = { ...target, watched: null };
   if (portal && !locationOk) return { ...result, matchCategory: 'excluded' };
   if (!company && !startup) return result;
+  const romandie = startup && isWatchedLocation(listing.location, profile, communes, true);
+  if (startup && !romandie) return { ...result, matchCategory: 'excluded' };
 
   const level = watchedSeniority(listing.title);
   const broad = isWatchedTechTitle(listing.title) && level !== 'senior';
@@ -128,8 +130,7 @@ function applyWatched(listing, target, watched, profile) {
     || (startup ? broad && !CO_FOUNDER.test(listing.title) : broad && locationOk);
   if (!keep) return result;
   const tag = startup
-    ? { id: null, name: listing.company || 'Startup', priority: null, zone: null, kind: 'startup',
-      romandie: isWatchedLocation(listing.location, profile, communes, true) }
+    ? { id: null, name: listing.company || 'Startup', priority: null, zone: null, kind: 'startup', romandie }
     : { id: company.id, name: company.name, priority: company.priority || null,
       zone: company.zone || null, kind: company.kind || 'suivie' };
   if (target.matchCategory !== 'excluded') return { ...result, watched: tag };
