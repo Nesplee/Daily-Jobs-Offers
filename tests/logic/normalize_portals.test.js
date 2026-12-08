@@ -6,10 +6,11 @@ const company = (source_type, source_ref, name = 'Acme') => ({ name, source_type
 
 test('builds the public endpoint of each portal', () => {
   assert.deepEqual(portalRequestUrls(company('lever', 'swissborg')), ['https://api.lever.co/v0/postings/swissborg?mode=json']);
-  assert.deepEqual(portalRequestUrls(company('workable', 'unit8')), ['https://apply.workable.com/api/v1/widget/accounts/unit8']);
+  assert.deepEqual(portalRequestUrls(company('workable', 'unit8')), ['https://apply.workable.com/api/v1/widget/accounts/unit8?details=true']);
   assert.deepEqual(portalRequestUrls(company('ashby', 'adaptyv')), ['https://api.ashbyhq.com/posting-api/job-board/adaptyv']);
   assert.deepEqual(portalRequestUrls(company('greenhouse', 'speechify')), ['https://boards-api.greenhouse.io/v1/boards/speechify/jobs']);
-  assert.deepEqual(portalRequestUrls(company('teamtailor', 'https://jobs.liip.ch/')), ['https://jobs.liip.ch/jobs.rss']);
+  assert.deepEqual(portalRequestUrls(company('teamtailor', 'https://jobs.liip.ch/')), [
+    'https://jobs.liip.ch/jobs.rss', 'https://jobs.liip.ch/jobs.rss?offset=100', 'https://jobs.liip.ch/jobs.rss?offset=200']);
   const feed = 'https://jobsearch.alstom.com/services/rss/job/?locale=fr_FR&keywords=(Switzerland)';
   assert.deepEqual(portalRequestUrls(company('successfactors', feed)), [feed]);
   assert.deepEqual(portalRequestUrls(company('jobcloud', null)), []);
@@ -117,4 +118,31 @@ test('Phenom (Merck): jobs embedded in the search page, three pages, detail URL 
   assert.equal(truncated.ok, false);
   assert.match(truncated.error, /pagination tronquée : 31 offres, 30 lues/);
   assert.equal(normalizePortalResponse(company('phenom', ref), '<html>blocked</html>').ok, false);
+});
+
+test('Teamtailor: a full last page raises "pagination tronquée" and keeps its jobs', () => {
+  const rss = (n) => '<rss>' + Array.from({ length: n }, (_, i) => `<item><guid>g${i}</guid><title>T</title><link>https://x/${i}</link></item>`).join('') + '</rss>';
+  const c = company('teamtailor', 'https://jobs.smile.eu');
+  const [first, , last] = portalRequestUrls(c);
+  assert.equal(normalizePortalResponse(c, rss(100), first).ok, true);
+  assert.equal(normalizePortalResponse(c, rss(12), last).ok, true);
+  const full = normalizePortalResponse(c, rss(100), last);
+  assert.equal(full.ok, false);
+  assert.match(full.error, /pagination tronquée/);
+  assert.equal(full.jobs.length, 100);
+});
+
+test('full descriptions from the APIs are kept; a Phenom teaser is not a full one', () => {
+  const text = 'x'.repeat(5000);
+  const lever = normalizePortalResponse(company('lever', 'a'), JSON.stringify([{ id: '1', text: 'Dev', hostedUrl: 'u',
+    lists: [{ text: 'You will:', content: '<li>' + text + '</li>' }] }]));
+  assert.equal(lever.jobs[0].raw_extra.description.length, 3000);
+  assert.ok(lever.jobs[0].raw_extra.description_full.includes('You will:'));
+  assert.ok(lever.jobs[0].raw_extra.description_full.length > 5000);
+  const workable = normalizePortalResponse(company('workable', 'a'), JSON.stringify({ jobs: [
+    { shortcode: 's', title: 'Dev', url: 'u', description: '<p>' + text + '</p>' }] }));
+  assert.equal(workable.jobs[0].raw_extra.description_full, text);
+  const phenom = normalizePortalResponse(company('phenom', 'https://c/search-results?k=1'), 'phApp.ddo = ' + JSON.stringify(
+    { eagerLoadRefineSearch: { totalHits: 1, data: { jobs: [{ jobId: '1', title: 'Dev', descriptionTeaser: text }] } } }) + ';');
+  assert.equal(phenom.jobs[0].raw_extra.description_full, undefined);
 });
