@@ -12,11 +12,11 @@ script n'en contient aucune ligne) :
   - la curation, TSV avec un en-tête et une ligne PAR entreprise de la liste (sinon erreur) :
     name (comme dans la liste), decision, canonical, commune, aliases (séparés par « ; »),
     source_type, source_ref, career_url, note.
-    decision : keep (importée), dup (doublon de la ligne `canonical`), out (hors Suisse romande),
-    nonemp (pas un employeur), excl (exclue à la demande de l'utilisateur), inactive (disparue ou
-    renommée : importée avec active = false, raison dans note).
-    Une entreprise `keep` déjà dans la table (suivie, startup) n'est pas recopiée : seul son
-    drapeau partner_42 passe à vrai (et secteur/site web, s'ils étaient vides).
+    decision : keep (importée), existing (déjà dans la table sous le nom `canonical` : suivie ou
+    startup, seul son drapeau partner_42 passe à vrai, et secteur/site web s'ils étaient vides),
+    dup (doublon de la ligne `canonical`), out (hors Suisse romande), nonemp (pas un employeur),
+    excl (exclue à la demande de l'utilisateur), inactive (disparue ou renommée : importée avec
+    active = false, raison dans note).
 ON CONFLICT DO NOTHING : relancer l'import ne remplace pas une ligne corrigée en SQL.
 """
 from __future__ import annotations
@@ -26,7 +26,7 @@ import sys
 
 from import_watched_companies import clean_url, sql_literal
 
-DECISIONS = {"keep", "dup", "out", "nonemp", "excl", "inactive"}
+DECISIONS = {"keep", "existing", "dup", "out", "nonemp", "excl", "inactive"}
 
 
 def read_tsv(path: str) -> list[dict]:
@@ -50,7 +50,7 @@ def partners(list_path: str, curation_path: str) -> tuple[list[dict], dict[str, 
         d = c["decision"]
         assert d in DECISIONS, f"{r['name']} : décision inconnue « {d} »"
         dropped[d].append(r["name"])
-        if d not in ("keep", "inactive"):
+        if d not in ("keep", "inactive", "existing"):
             continue
         name = c["canonical"] or r["name"]
         e = out.setdefault(name, {
@@ -58,7 +58,7 @@ def partners(list_path: str, curation_path: str) -> tuple[list[dict], dict[str, 
             "aliases": [a.strip() for a in c["aliases"].split(";") if a.strip()] if c["aliases"] else [name],
             "source_type": c["source_type"] or "jobcloud", "source_ref": c["source_ref"] or None,
             "career_url": clean_url(c["career_url"]), "coverage_note": c["note"] or None,
-            "active": d == "keep"})
+            "active": d != "inactive", "existing": d == "existing"})
         e["sector"] = e["sector"] or r["sector"] or None
         e["website"] = e["website"] or clean_url(r["website"])
     for r in source:  # un doublon doit pointer vers une entreprise importée
@@ -78,7 +78,7 @@ def to_sql(rows: list[dict]) -> str:
     def lit(r, c):
         return {"kind": "'partenaire'", "partner_42": "true", "active": "true" if r["active"] else "false"}.get(c) \
             or sql_literal(r[c])
-    values = ",\n  ".join("(" + ", ".join(lit(r, c) for c in COLS) + ")" for r in rows)
+    values = ",\n  ".join("(" + ", ".join(lit(r, c) for c in COLS) + ")" for r in rows if not r["existing"])
     flags = ",\n  ".join(f"({sql_literal(r['name'])}, {sql_literal(r['sector'])}, {sql_literal(r['website'])})"
                          for r in rows)
     return (f"INSERT INTO watched_companies ({', '.join(COLS)}) VALUES\n  {values}\n"
