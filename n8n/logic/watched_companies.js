@@ -132,7 +132,7 @@ function applyWatched(listing, target, watched, profile) {
   const tag = startup
     ? { id: null, name: listing.company || 'Startup', priority: null, zone: null, kind: 'startup', romandie }
     : { id: company.id, name: company.name, priority: company.priority || null,
-      zone: company.zone || null, kind: company.kind || 'suivie' };
+      zone: company.zone || null, kind: company.kind || 'suivie', partner42: Boolean(company.partner_42) };
   if (target.matchCategory !== 'excluded') return { ...result, watched: tag };
   return {
     ...result,

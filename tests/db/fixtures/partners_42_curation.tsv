@@ -1,0 +1,10 @@
+name	decision	canonical	commune	aliases	source_type	source_ref	career_url	note
+Acme Partenaire SA	keep	Acme Partenaire	Genève	Acme Partenaire				
+ACME PARTENAIRE	dup	Acme Partenaire						
+Vieille Société	out							siège à Bâle, aucun site romand
+Zurich Only AG	out							Zurich
+42 Quelquepart	nonemp							école
+Elca informatique	keep	ELCA	Lausanne					
+Vieux Nom SA	inactive		Lausanne					renommée en 2024
+Employeur Actuel SA	excl							employeur actuel
+Portail Sàrl	keep		Neuchâtel	Portail	lever	portail-test	https://jobs.lever.co/portail-test	
