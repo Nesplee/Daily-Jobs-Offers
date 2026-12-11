@@ -124,7 +124,7 @@ test('a watched company IT job outside the profile is kept and tagged', () => {
   const r = run({ title: 'Ingénieur Réseaux N2 – Cisco', company: 'Elca informatique SA', location: 'Pully, VD' });
   assert.equal(r.matchCategory, 'secondary');
   assert.deepEqual(r.keywordsMatched, ['entreprise suivie']);
-  assert.deepEqual(r.watched, { id: 3, name: 'ELCA', priority: null, zone: 3, kind: 'suivie' });
+  assert.deepEqual(r.watched, { id: 3, name: 'ELCA', priority: null, zone: 3, kind: 'suivie', partner42: false });
 });
 
 test('a profile match from a watched company keeps its profile score and gets the tag', () => {
@@ -176,4 +176,46 @@ test('startups flagged by their source go to the Startups section, Romandie only
   }
   // Une startup aussi dans la liste suivie reste dans « Entreprises suivies ».
   assert.equal(run({ title: 'Data Engineer', company: 'ELCA', location: 'Lausanne', raw_extra: { startup: true } }).watched.kind, 'suivie');
+});
+
+// --- Partenaires 42 (migration 012) : entreprises inventées, la vraie liste n'est pas versionnée ---
+const partners = [
+  { id: 20, name: 'Acme Partenaire', aliases: ['Acme Partenaire'], commune: 'Genève', kind: 'partenaire', partner_42: true },
+  { id: 3, name: 'ELCA', aliases: ['ELCA'], commune: 'Lausanne', zone: 3, kind: 'suivie', partner_42: true },
+];
+const runPartner = (listing) => applyWatched(listing, classifyListing(listing, profile), partners, profile);
+
+test('a partner 42 job is tagged with its kind and the partner flag, same broad filter', () => {
+  const r = runPartner({ title: 'Administrateur systèmes', company: 'Acme Partenaire SA', location: 'Genève' });
+  assert.equal(r.matchCategory, 'secondary');
+  assert.deepEqual(r.watched, { id: 20, name: 'Acme Partenaire', priority: null, zone: null, kind: 'partenaire', partner42: true });
+  for (const title of ['Head of IT', 'Comptable', 'Apprenti informaticien']) {
+    assert.equal(runPartner({ title, company: 'Acme Partenaire', location: 'Genève' }).watched, null, title);
+  }
+  assert.equal(runPartner({ title: 'Data Engineer', company: 'Acme Partenaire', location: 'Zurich' }).watched, null);
+});
+
+test('an already followed company flagged partner 42 stays in « suivie » with the flag', () => {
+  const r = runPartner({ title: 'Data Engineer', company: 'ELCA', location: 'Lausanne' });
+  assert.equal(r.watched.kind, 'suivie');
+  assert.equal(r.watched.partner42, true);
+});
+
+test('digest: « Partenaires 42 » section after « Entreprises suivies » and « Startups », badge on both', () => {
+  const wf = JSON.parse(require('node:fs').readFileSync(
+    require('node:path').join(__dirname, '../../n8n/workflows/daily_jobs_offers.json'), 'utf8'));
+  const code = wf.nodes.find((n) => n.name === 'Formater Digest').parameters.jsCode;
+  const offer = (id, title, watchedTag) => ({ json: { id, title, company: watchedTag.name, location: 'Genève',
+    url: 'https://example.org/' + id, match_category: 'secondary', raw_extra: { watched: watchedTag } } });
+  const items = [
+    offer(1, 'Admin systèmes', { name: 'Acme Partenaire', kind: 'partenaire', partner42: true, priority: null, zone: null }),
+    offer(2, 'Data Engineer', { name: 'ELCA', kind: 'suivie', partner42: true, priority: null, zone: 3 }),
+    offer(3, 'Dev', { name: 'Aldine', kind: 'startup', romandie: true, partner42: false }),
+  ];
+  const [{ json }] = new Function('items', code)(items);
+  const titles = ['Entreprises suivies', 'Startups', 'Partenaires 42'].map((l) => json.html.indexOf(l + '</') >= 0 ? json.html.indexOf(l + '</') : json.html.indexOf(l + ' ('));
+  assert.ok(titles[0] >= 0 && titles[0] < titles[1] && titles[1] < titles[2], titles.join());
+  assert.equal(json.html.split('Partenaire 42</span>').length - 1, 2);
+  assert.match(json.subject, /3 nouvelle\(s\) offre\(s\)/);
+  assert.match(json.subject, /dont 1 chez des partenaires 42/);
 });
