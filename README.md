@@ -31,7 +31,7 @@
 
 <div align="center">
 
-Every weekday at 8am, an n8n cron trigger walks through each active search profile, fans out one query per keyword, and hits nine job sources in parallel: three scraped from raw HTML, four called through public JSON APIs, one reverse-engineered from an undocumented JSON endpoint, and one reached through a managed scraping actor. Results are filtered locally against the profile's keywords and Suisse romande locations, translated to French when needed, scored, and upserted into PostgreSQL. Anything new gets bundled into an HTML email digest; anything unread and unfavorited for more than 20 days is cleaned up automatically.
+Every weekday at 8am, an n8n cron trigger walks through each active search profile, fans out one query per keyword, and hits nine job sources in parallel: three scraped from raw HTML, four called through public JSON APIs, one reverse-engineered from an undocumented JSON endpoint, and one reached through a managed scraping actor. Results are filtered locally against the profile's keywords and Suisse romande locations, translated to French when needed, scored, and upserted into PostgreSQL. Anything new gets bundled into an HTML email digest; anything unread and unfavorited that has not been seen for 20 days, or was posted more than 30 days ago, is cleaned up automatically (and a listing posted more than 30 days ago is not inserted at all).
 
 The interesting part isn't wiring nine HTTP calls together. It's that every source lies about search relevance in a different way, so the pipeline can't trust any of them and re-filters everything itself in one shared node. It's discovering an undocumented search endpoint by reading a public site's network traffic. It's a translation bug that silently swapped job titles and descriptions for weeks before a user report led back to raw execution data in n8n's own SQLite store. None of this shows up in a demo, only in what breaks in production and how it gets diagnosed.
 
@@ -65,7 +65,7 @@ This isn't a scraper that just fetches and stores. A handful of decisions separa
     -> language detection + DeepL translation to French if needed
     -> scoring (primary = junior/internship, secondary = seniority unspecified)
        and upsert into job_listings
-    -> TTL cleanup (unread, non-favorited listings older than 20 days)
+    -> TTL cleanup (unread, non-favorited listings unseen for 20 days or posted more than 30 days ago)
     -> HTML email digest of listings never notified before
 ```
 
